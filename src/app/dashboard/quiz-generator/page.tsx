@@ -39,7 +39,13 @@ export default function QuizGeneratorPage() {
       // The output is a stringified JSON, so we need to parse it.
       const quizData = JSON.parse(response.quiz);
       
-      localStorage.setItem("currentQuiz", JSON.stringify({ topic, ...quizData }));
+      const questions = Array.isArray(quizData) ? quizData : quizData.quiz;
+
+      if (!questions || !Array.isArray(questions) || questions.length === 0) {
+        throw new Error("Generated quiz has no questions.");
+      }
+
+      localStorage.setItem("currentQuiz", JSON.stringify({ topic, quiz: questions }));
       router.push("/dashboard/quiz");
     } catch (error) {
       console.error("Failed to generate quiz:", error);
