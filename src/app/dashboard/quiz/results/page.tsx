@@ -20,6 +20,8 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { cn } from "@/lib/utils";
+import { useUser, useFirestore, setDocumentNonBlocking } from "@/firebase";
+import { doc, collection } from "firebase/firestore";
 
 type QuizQuestion = {
   question: string;
@@ -27,8 +29,9 @@ type QuizQuestion = {
   correctAnswer: string;
 };
 
-type QuizResults = {
+type QuizResultsStorage = {
   quiz: {
+    quizId: string;
     topic: string;
     quiz: QuizQuestion[];
   };
@@ -36,15 +39,17 @@ type QuizResults = {
 };
 
 export default function ResultsPage() {
-  const [results, setResults] = useState<QuizResults | null>(null);
+  const [results, setResults] = useState<QuizResultsStorage | null>(null);
   const [score, setScore] = useState(0);
   const router = useRouter();
+  const { user } = useUser();
+  const firestore = useFirestore();
 
   useEffect(() => {
     const resultsDataString = localStorage.getItem("quizResults");
     if (resultsDataString) {
       try {
-        const parsedData: QuizResults = JSON.parse(resultsDataString);
+        const parsedData: QuizResultsStorage = JSON.parse(resultsDataString);
         setResults(parsedData);
 
         let correctCount = 0;
@@ -53,7 +58,28 @@ export default function ResultsPage() {
             correctCount++;
           }
         });
-        setScore((correctCount / parsedData.quiz.quiz.length) * 100);
+        const finalScore =
+          (correctCount / parsedData.quiz.quiz.length) * 100;
+        setScore(finalScore);
+
+        if (user && firestore) {
+          const quizResultCollectionRef = collection(
+            firestore,
+            `users/${user.uid}/quizResults`
+          );
+          const newQuizResultRef = doc(quizResultCollectionRef);
+
+          const quizResultToSave = {
+            id: newQuizResultRef.id,
+            userId: user.uid,
+            quizId: parsedData.quiz.quizId,
+            score: finalScore,
+            completedAt: new Date().toISOString(),
+            topic: parsedData.quiz.topic,
+          };
+
+          setDocumentNonBlocking(newQuizResultRef, quizResultToSave, {});
+        }
 
         localStorage.removeItem("currentQuiz");
         localStorage.removeItem("quizResults");
@@ -63,7 +89,7 @@ export default function ResultsPage() {
     } else {
       router.push("/dashboard");
     }
-  }, [router]);
+  }, [router, user, firestore]);
 
   if (!results) {
     return (
@@ -73,8 +99,10 @@ export default function ResultsPage() {
       </div>
     );
   }
-  
-  const correctAnswersCount = Math.round(score / 100 * results.quiz.quiz.length);
+
+  const correctAnswersCount = Math.round(
+    (score / 100) * results.quiz.quiz.length
+  );
 
   return (
     <div className="flex justify-center items-start pt-10 pb-10">
@@ -83,14 +111,19 @@ export default function ResultsPage() {
           <CardTitle className="text-3xl">Quiz Results</CardTitle>
           <CardDescription>Topic: {results.quiz.topic}</CardDescription>
           <div className="relative mt-4">
-              <p className="text-6xl font-bold text-primary-foreground">{score.toFixed(0)}%</p>
+            <p className="text-6xl font-bold text-primary-foreground">
+              {score.toFixed(0)}%
+            </p>
           </div>
           <p className="text-muted-foreground">
-            You answered {correctAnswersCount} out of {results.quiz.quiz.length} questions correctly.
+            You answered {correctAnswersCount} out of {results.quiz.quiz.length}{" "}
+            questions correctly.
           </p>
         </CardHeader>
         <CardContent>
-          <h3 className="text-lg font-semibold mb-4 text-center">Review Your Answers</h3>
+          <h3 className="text-lg font-semibold mb-4 text-center">
+            Review Your Answers
+          </h3>
           <Accordion type="single" collapsible className="w-full">
             {results.quiz.quiz.map((q, index) => {
               const userAnswer = results.userAnswers[index];
@@ -115,8 +148,11 @@ export default function ResultsPage() {
                           key={optIndex}
                           className={cn(
                             "p-3 rounded-md border",
-                            option === q.correctAnswer && "bg-success/20 border-success/30",
-                            option === userAnswer && !isCorrect && "bg-destructive/20 border-destructive/30"
+                            option === q.correctAnswer &&
+                              "bg-success/20 border-success/30",
+                            option === userAnswer &&
+                              !isCorrect &&
+                              "bg-destructive/20 border-destructive/30"
                           )}
                         >
                           {option}
@@ -130,12 +166,12 @@ export default function ResultsPage() {
           </Accordion>
         </CardContent>
         <CardFooter className="flex justify-center gap-4 mt-6">
-            <Button asChild>
-              <Link href="/dashboard/quiz-generator">Create New Quiz</Link>
-            </Button>
-            <Button asChild variant="outline">
-              <Link href="/dashboard">Back to Dashboard</Link>
-            </Button>
+          <Button asChild>
+            <Link href="/dashboard/quiz-generator">Create New Quiz</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/dashboard">Back to Dashboard</Link>
+          </Button>
         </CardFooter>
       </Card>
     </div>

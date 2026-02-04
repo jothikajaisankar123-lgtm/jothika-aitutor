@@ -24,6 +24,7 @@ type QuizQuestion = {
 };
 
 type Quiz = {
+  quizId: string;
   topic: string;
   quiz: QuizQuestion[];
 };
@@ -41,9 +42,12 @@ export default function QuizPage() {
     if (quizDataString) {
       try {
         const parsedData = JSON.parse(quizDataString);
+        if (!parsedData.quizId || !parsedData.topic || !parsedData.quiz) {
+            throw new Error("Invalid quiz data structure in localStorage.");
+        }
         setQuiz(parsedData);
-      } catch (e) {
-        toast({ title: "Error loading quiz", variant: "destructive" });
+      } catch (e: any) {
+        toast({ title: "Error loading quiz", description: e.message, variant: "destructive" });
         router.push("/dashboard/quiz-generator");
       }
     } else {

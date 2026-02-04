@@ -6,6 +6,7 @@ import {
   PanelLeft,
   BotMessageSquare,
   ClipboardList,
+  History,
 } from "lucide-react";
 import { usePathname } from "next/navigation";
 
@@ -23,6 +24,7 @@ const navItems = [
   { href: "/dashboard", icon: Home, label: "Dashboard" },
   { href: "/dashboard/study-ai", icon: BotMessageSquare, label: "AI Study Assistant" },
   { href: "/dashboard/quiz-generator", icon: ClipboardList, label: "Quiz Generator" },
+  { href: "/dashboard/history", icon: History, label: "Quiz History" },
 ];
 
 export default function DashboardLayout({
