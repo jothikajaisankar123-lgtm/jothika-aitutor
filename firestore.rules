@@ -1,0 +1,150 @@
+/**
+ * Core Philosophy: This ruleset enforces a strict user-ownership model. All data,
+ * including user profiles, quizzes, and quiz results, is accessible only by the
+ * authenticated user who owns it. This is achieved by nesting all user-generated
+ * content within a path that includes their unique user ID.
+ *
+ * Data Structure: The data is organized hierarchically under the /users/{userId}
+ * path. Each user has their own document tree containing their profile, a subcollection
+ * for their quizzes (/quizzes), and a subcollection for their quiz results (/quizResults).
+ * This structure provides strong, path-based security guarantees.
+ *
+ * Key Security Decisions:
+ * - User Enumeration Disabled: Listing the top-level /users collection is explicitly
+ *   disallowed to protect user privacy and prevent scraping.
+ * - Path-Based Ownership: All security decisions for reads and writes rely on
+ *   matching the authenticated user's ID (`request.auth.uid`) with the `userId`
+ *   wildcard in the document path. This is simple, secure, and performant.
+ * - Relational Integrity: On creation, rules validate that the document's internal
+ *   `id` or `userId` field matches the `userId` from the path, ensuring data
+ *   consistency. These identifier fields are immutable once set.
+ * - Default Deny: Access is implicitly denied for any path not explicitly matched.
+ */
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ----------------------------------------------------------------------
+    // Helper Functions
+    // ----------------------------------------------------------------------
+
+    /**
+     * Checks if the user is authenticated.
+     */
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    /**
+     * Checks if the currently authenticated user's UID matches the provided userId.
+     * This is the primary function for enforcing document ownership.
+     */
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    /**
+     * Checks for ownership on an existing document. Used for update and delete
+     * operations to prevent acting on non-existent data.
+     */
+    function isExistingOwner(userId) {
+      return isOwner(userId) && resource != null;
+    }
+
+    /**
+     * Validates that the new user document contains an `id` field that matches the
+     * document's path ID (`userId`). Enforces relational integrity on create.
+     */
+    function hasValidUserData(userId) {
+      return request.resource.data.id == userId;
+    }
+
+    /**
+     * Enforces immutability of the user's `id` field during an update.
+     */
+    function isUserDataImmutable() {
+      return request.resource.data.id == resource.data.id;
+    }
+
+    /**
+     * Validates that a new quiz document contains a `userId` field that matches the
+     * owner's ID from the path. Enforces relational integrity on create.
+     */
+    function hasValidQuizData(userId) {
+      return request.resource.data.userId == userId;
+    }
+
+    /**
+     * Enforces immutability of the quiz's `userId` field during an update.
+     */
+    function isQuizDataImmutable() {
+      return request.resource.data.userId == resource.data.userId;
+    }
+
+    /**
+     * Validates that a new quiz result contains a `userId` field that matches the
+     * owner's ID from the path. Enforces relational integrity on create.
+     */
+    function hasValidQuizResultData(userId) {
+      return request.resource.data.userId == userId;
+    }
+
+    /**
+     * Enforces immutability of the quiz result's `userId` field during an update.
+     */
+    function isQuizResultDataImmutable() {
+      return request.resource.data.userId == resource.data.userId;
+    }
+
+    // ----------------------------------------------------------------------
+    // Collection Rules
+    // ----------------------------------------------------------------------
+
+    /**
+     * @description Manages user profile documents.
+     * @path /users/{userId}
+     * @allow (create) A new user signing up (auth.uid matches userId).
+     * @allow (get, update, delete) An authenticated user accessing their own profile.
+     * @deny (list) Any user attempting to list all user profiles.
+     * @deny (get) A user trying to read another user's profile.
+     * @principle Restricts access to a user's own data tree and prevents user enumeration.
+     */
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && hasValidUserData(userId);
+      allow update: if isExistingOwner(userId) && isUserDataImmutable();
+      allow delete: if isExistingOwner(userId);
+
+      /**
+       * @description Manages quizzes owned by a specific user.
+       * @path /users/{userId}/quizzes/{quizId}
+       * @allow (create, get, list, update, delete) A user managing their own quizzes.
+       * @deny (create, get, list, update, delete) Any user trying to access another user's quizzes.
+       * @principle Enforces strict data ownership within a user's private subcollection.
+       */
+      match /quizzes/{quizId} {
+        allow get: if isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && hasValidQuizData(userId);
+        allow update: if isExistingOwner(userId) && isQuizDataImmutable();
+        allow delete: if isExistingOwner(userId);
+      }
+
+      /**
+       * @description Manages quiz results for a specific user.
+       * @path /users/{userId}/quizResults/{quizResultId}
+       * @allow (create, get, list, update, delete) A user managing their own quiz results.
+       * @deny (create, get, list, update, delete) Any user trying to access another user's quiz results.
+       * @principle Enforces strict data ownership within a user's private subcollection.
+       */
+      match /quizResults/{quizResultId} {
+        allow get: if isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) && hasValidQuizResultData(userId);
+        allow update: if isExistingOwner(userId) && isQuizResultDataImmutable();
+        allow delete: if isExistingOwner(userId);
+      }
+    }
+  }
+}
